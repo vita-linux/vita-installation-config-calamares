@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+
+set -o errexit    # Exit on error
+set -o nounset    # Exit on unset variables
+set -o pipefail   # Exit on pipe failure
+
+# Dry-run mode configuration
+DRY_RUN=${DRY_RUN:-false}
+
+# Logging configuration
+LOG_FILE="${LOG_FILE:-/var/log/laptop-detection.log}"
+dirty_dir="/"
+
+log() {
+	local level="$1"
+	local message="$2"
+	local timestamp
+	timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+
+	mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
+	echo "[$timestamp] [$level] $message" >> "$LOG_FILE"
+
+	if [ "$level" = "ERROR" ] || [ "$level" = "WARNING" ]; then
+		echo "[$level] $message" >&2
+	fi
+}
+
+check_privileges() {
+	if [ "$EUID" -eq 0 ]; then
+		log "WARNING" "Running as root. This is acceptable but consider using sudo for specific commands."
+		return 0
+	fi
+
+	# Check if user has sudo privileges
+	if ! sudo -n true 2>/dev/null; then
+		log "ERROR" "Root privileges required. Please run with sudo."
+		echo "ERROR: Root privileges required. Please run with sudo." >&2
+		return 1
+	fi
+
+	return 0
+}
+
+wait_for_pacman() {
+	local seconds=0
+
+	while [ -e "/var/lib/pacman/db.lck" ]; do
+		echo "Waiting for pacman..."
+		sleep 5
+		seconds=$((seconds + 5))
+		[ "$seconds" -ge 30 ] && rm -f /var/lib/pacman/db.lck
+	done
+}
+
+# Base packages for laptops:
+packages="";
+
+if pacman -Qq xlibre-xserver &>/dev/null; then
+	packages="usb_modeswitch tcl power-profiles-daemon xf86-input-synaptics"
+elif pacman -Qq xorg-server &>/dev/null; then
+	packages="usb_modeswitch tcl power-profiles-daemon xf86-input-libinput xf86-input-synaptics"
+fi
+
+check_package_availability() {
+	local target_cmd="$1"
+	local packages_to_check="$2"
+	local missing_packages=()
+
+	log "INFO" "Checking package availability..."
+
+	for pkg in $packages; do
+		if ! $target_cmd -Si "$pkg" >/dev/null 2>&1; then
+			missing_packages+=("$pkg")
+			log "WARNING" "Package not found in repositories: $pkg"
+		fi
+	done
+
+	if [ ${#missing_packages[@]} -gt 0 ]; then
+		log "ERROR" "Missing packages: ${missing_packages[*]}"
+		echo "ERROR: The following packages are not available: ${missing_packages[*]}" >&2
+		return 1
+	fi
+
+	log "INFO" "All packages are available"
+	return 0
+}
+
+rollback() {
+	local dirty_dir="$1"
+
+	if [ -d "$dirty_dir" ]; then
+		log "INFO" "Deleting remains of failed installations to cleanup cache directory"
+
+		if [ -d "$dirty_dir/var/cache/pacman/pkg/" ]; then
+			rm -rf "$dirty_dir/var/cache/pacman/pkg/"* 2>/dev/null || true
+			yes | sudo pacman -Scc
+		fi
+
+		log "INFO" "Rollback completed, pkg cache has been cleaned"
+		return 0
+	else
+		log "ERROR" "Dirty directory not found: $dirty_dir"
+		return 1
+	fi
+}
+
+is_laptop() {
+	# Check if battery exists
+	if compgen -G "/sys/class/power_supply/BAT*" > /dev/null [ -d /sys/class/power_supply/battery ]; then
+		return 0
+	fi
+
+	local chassis
+	chassis=$(cat /sys/class/dmi/id/chassis_type 2>/dev/null)
+
+	if [ "$chassis" = "8" ] || [ "$chassis" = "9" ] || [ "$chassis" = "10" ] || [ "$chassis" = "14" ]; then
+		return 0
+	fi
+
+	return 1
+}
+
+result() {
+	if [ "$DRY_RUN" = "true" ]; then
+		log "INFO" "Running VITA-LAPTOP-DETECTION in dry-run mode"
+		echo "DRY RUN: Deciding if some services will be Enabled/Disabled"
+		return 0
+	fi
+
+	log "INFO" "Starting script to Enable/Disable services depending if it's a laptop"
+
+	# Check privileges
+	check_privileges || return 1
+
+	if is_laptop; then
+		log "INFO" "Laptop detected installing and enabling power-profiles-daemon"
+
+		# Check if there is internet first
+		echo "Importing and running the internet check..."
+		
+		# source the script using '.' or 'source' (is in the same folder as the main)
+		source ./vita-internet-check
+
+		echo "The repo path used to get the required offline PKGs is:"
+		echo "${REPO_PATH:-Unknown (Offline script did not set variable)}"
+
+		# Continue with the main script logic...
+
+		local pkgmgr_cmd="pacman"
+
+		# INTERCEPT AND SWITCH TO ISOLATED PROFILE IF OFFLINE MODE TRIGGERED
+		if [ "${IS_OFFLINE:-false}" = "true" ]; then
+			log "INFO" "Configuring $pkgmgr_cmd for strict offline installation rules..."
+			pkgmgr_cmd="pacman --config /tmp/pacman-offline.conf"
+
+			local offline_packages=""
+			for pkg in $packages; do
+				offline_packages="$offline_packages $REPO_NAME/$pkg"
+			done
+			packages="$offline_packages"
+		fi
+
+		wait_for_pacman
+
+		# Pre-check package availability
+		check_package_availability "$pkgmgr_cmd" "$packages" || {
+			log "Error" "Aborting installation due to missing packages"
+			return 1
+		}
+
+		if $pkgmgr_cmd -S --needed --noconfirm $packages; then
+			log "INFO" "Packages for laptops installed successfully"
+			echo "Packages for laptop installed successfully"
+
+			[ -f /boot/vmlinuz-linux-vita ] && mkinitcpio -P
+
+			systemctl enable power-profiles-daemon
+			return 0
+		else
+			log "ERROR" "The installation of packages for laptop failed, attempting to clean the directory"
+
+			rollback "$dirty_dir" || {
+				log "ERROR" "Rollback also failed! Manual intervention required."
+				echo "ERROR: Rollback failed! Manual intervention required." >&2
+			}
+			return 1
+		fi
+	else
+		log "INFO" "Device is Desktop. Skipping laptop packages installation."
+	fi
+}
+
+result

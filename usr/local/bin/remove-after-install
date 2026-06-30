@@ -1,0 +1,35 @@
+#!/bin/bash
+
+echo "#############################################"
+echo "Remove unnecessary files after installation"
+echo "#############################################"
+
+# This script handles only user-specific not complex cleanup
+
+# Ensure USER is set
+if [ -z "$USER" ]; then
+    echo "ERROR: USER variable is not set. Exiting"
+    exit 1
+fi
+
+# Set ROOT to empty if not defined
+: "${ROOT:=""}"
+####################
+# user/local/bin
+####################
+rm -fv /usr/local/bin/vita-system-final
+rm -fv /usr/local/bin/vita-displaymanager-check
+
+####################
+# HOME FILES
+####################
+# if [ -d "${ROOT}/home/${USER}" ]; then
+#     rm -v "${ROOT}/home/${USER}/.config/powerdevilrc"
+# fi
+
+####################
+# /etc
+####################
+#rm -v "${ROOT}/etc/skel/.config/powerdevilrc"
+
+echo "Cleanup completed."

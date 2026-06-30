@@ -1,0 +1,79 @@
+#!/bin/bash
+echo
+echo "##################################################"
+echo "START vita-system FINAL"
+echo "#################################################"
+echo
+echo "#################################"
+echo "Permissions of important folders"
+echo "#################################"
+
+echo
+echo "#################################"
+echo "Fix original files"
+echo "#################################"
+mv -v /etc/vita-release /etc/lsb-release
+mv -v /etc/os-release /usr/lib/os-release
+ln -sf /usr/lib/os-release /etc/os-release
+
+#################################
+# WAITING TO CREATE A GRUB THEME
+#################################
+# echo "###############################################"
+# echo "Copy grub vita-grub-theme and vita-grub-theme"
+# echo "(archiso deletes /boot when making the ISO)"
+# echo "###############################################"
+# mkdir -p /boot/grub/themes
+# cp -Rf /usr/share/grub/themes/vita-os /boot/grub/themes
+# echo
+# echo "###############################################"
+# echo "Setting GRUB theme to vita-os"
+# echo "###############################################"
+# if grep -q '^GRUB_THEME=' /etc/default/grub; then
+#     sed -i 's|^GRUB_THEME=.*|GRUB_THEME="/boot/grub/themes/vita-os/theme.txt"|' /etc/default/grub
+# else
+#     echo 'GRUB_THEME="/boot/grub/themes/vita-os/theme.txt"' >> /etc/default/grub
+# fi
+# echo
+# echo "##################################"
+# echo "Setting Boot Animation to Vita-OS"
+# echo "##################################"
+# if grep -q '^Theme=' /etc/plymouth/plymouthd.conf; then
+#     sed -i 's|^Theme=.*|Theme=Xray_Liquid|' /etc/plymouth/plymouthd.conf
+# fi
+
+echo
+echo "#################################"
+echo "Setting complete HOOKS with plymouth in mkinitcpio.conf"
+echo "#################################"
+# Set complete HOOKS with all necessary modules plus plymouth
+sed -i 's/^HOOKS=.*/HOOKS=(base udev autodetect microcode modconf kms keyboard keymap consolefont plymouth block filesystems fsck)/' /etc/mkinitcpio.conf
+
+echo
+echo "#################################"
+echo "Adding 'quiet splash' to GRUB_CMDLINE_LINUX_DEFAULT"
+echo "#################################"
+# Safely add quiet if missing
+if ! grep -q "quiet" /etc/default/grub; then
+    sed -i '/^GRUB_CMDLINE_LINUX_DEFAULT=/ s/"\(.*\)"/"\1 quiet"/' /etc/default/grub
+fi
+
+# Safely add splash if missing
+if ! grep -q "splash" /etc/default/grub; then
+    sed -i '/^GRUB_CMDLINE_LINUX_DEFAULT=/ s/"\(.*\)"/"\1 splash"/' /etc/default/grub
+fi
+
+echo
+echo "#################################"
+echo "Regenerating initramfs and GRUB config"
+echo "#################################"
+# Rebuild the initcpio images
+mkinitcpio -P
+
+# Update GRUB configuration
+grub-mkconfig -o /boot/grub/grub.cfg
+
+echo "#################################"
+echo "END vita-system FINAL"
+echo "#################################"
+echo

@@ -1,0 +1,63 @@
+#!/bin/bash
+# AUTHOR: Angel /| Email: vita-arch@proton.me
+
+set -e  # Uncommented for safety, but be careful with command failures
+
+echo
+echo "#################################"
+echo "Start vita-displaymanager-check"
+echo "#################################"
+echo
+
+# 1. Define the order of priority if MULTIPLE are found.
+# SDDM is first because it's the preferred and more compatible default fallback.
+priority_list=(sddm plasma-login-manager sonic-login-manager lightdm gdm lxdm ly)
+
+# 2. Map the package name to its actual systemd service name
+declare -A service_map=(
+    [sddm]="sddm.service"
+    [plasma-login-manager]="plasmalogin.service"
+    [sonic-login-manager]="soniclogin.service"
+    [lightdm]="lightdm.service"
+    [gdm]="gdm.service"
+    [lxdm]="lxdm.service"
+    [ly]="ly.service"
+)
+
+# 3. Find which packages are actually installed
+installed_managers=()
+for pkg in "${priority_list[@]}"; do
+    if pacman -Qq "$pkg" &>/dev/null; then
+        installed_managers+=("$pkg")
+    fi
+done
+
+# 4. Decision logic based on what was found
+if [ ${#installed_managers[@]} -eq 0 ]; then
+    echo "Warning: No known display managers found."
+    exit 0
+elif [ ${#installed_managers[@]} -eq 1 ]; then
+    # Exactly one found, use it
+    chosen_pkg="${installed_managers[0]}"
+    echo "Only one display manager found: $chosen_pkg"
+else
+    # Multiple found, pick SDDM if it's there, otherwise pick the first available from priority
+    echo "Multiple display managers found: ${installed_managers[*]}"
+    if pacman -Qq sddm &>/dev/null; then
+        chosen_pkg="sddm"
+    else
+        chosen_pkg="${installed_managers[0]}"
+    fi
+    echo "Defaulting to priority choice: $chosen_pkg"
+fi
+
+# 5. Create the symlink
+chosen_service="${service_map[$chosen_pkg]}"
+echo "Enabling $chosen_service..."
+ln -sf "/usr/lib/systemd/system/$chosen_service" "/etc/systemd/system/display-manager.service"
+
+echo
+echo "#################################"
+echo "End vita-displaymanager-check"
+echo "#################################"
+echo

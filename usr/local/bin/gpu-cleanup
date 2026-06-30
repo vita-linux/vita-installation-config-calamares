@@ -1,0 +1,141 @@
+#!/bin/sh
+# AUTHOR: Angel Gustavo Contreras Lopez
+# Fully Dynamic GPU Cleanup Script using lspci for GPU detection
+
+#####################################
+# Function: wait_for_pacman
+# Wait until pacman's database lock is gone.
+#####################################
+wait_for_pacman() {
+    local seconds=0
+    while [ -e "/var/lib/pacman/db.lck" ]; do
+        echo "Pacman is not ready yet. Will try again in 5 seconds."
+        sleep 5
+        seconds=$((seconds + 5))
+        if [ "$seconds" -ge 30 ]; then
+            echo "Warning: removing pacman db.lck after $seconds seconds!"
+            rm /var/lib/pacman/db.lck
+        fi
+    done
+}
+
+#####################################
+# Function: detect_drivers
+# Uses lspci to detect GPU type and then determines:
+#  - A candidate list of driver package names.
+#  - A list of packages that should be kept.
+#
+# Returns the two CSV lists separated by the delimiter ":::"
+#####################################
+detect_drivers() {
+    gpu_info=$(lspci -nn | grep -i "VGA\|3D controller")
+    echo "Detected GPU info: $gpu_info" >&2
+
+    # All possible driver packages.
+    drivers=( "nvidia-open-dkms" "nvidia-dkms" "nvidia-470xx" "nvidia-390xx-dkms"
+        "nvidia-settings" "nvidia-prime" "lib32-nvidia-utils"
+    "nvidia-utils" "lib32-opencl-nvidia" "opencl-nvidia" "xf86-video-nouveau"
+    "xf86-video-amdgpu" "xf86-video-ati" "vulkan-radeon" )
+    keep_drivers=()
+
+    # If NVIDIA is detected, we want to keep its packages.
+    if echo "$gpu_info" | grep -qi "NVIDIA"; then
+        correct_driver=$(gpu-detect 2>/dev/null)
+        if [ -n "$correct_driver" ]; then
+            keep_drivers+=( "$correct_driver" "nvidia-settings" "lib32-nvidia-utils"
+                "nvidia-utils"  "lib32-opencl-nvidia" "opencl-nvidia" )
+
+            # Keep nvidia-prime only laptos
+            if [ -d /sys/class/power_supply/BAT* ] ||
+            [ -d /sys/class/power_supply/battery ]; then
+                keep_drivers+=( "nvidia-prime" )
+            fi
+        fi
+    fi
+
+    # If AMD or Radeon is detected, keep the corresponding drivers.
+    if echo "$gpu_info" | grep -qi "AMD\|Radeon"; then
+        keep_drivers+=( "xf86-video-amdgpu" "vulkan-radeon" )
+    fi
+
+    # Convert arrays into comma-separated strings.
+    IFS=, ; drivers_csv="${drivers[*]}"
+    IFS=, ; keep_csv="${keep_drivers[*]}"
+    unset IFS
+
+    # Output in the format: <drivers_csv>::::<keep_csv>
+    echo "${drivers_csv}:::${keep_csv}"
+}
+
+#####################################
+# Function: remove_unused_drivers
+# Given two CSV lists (candidates and the ones to keep),
+# removes any installed package that is not needed.
+#####################################
+remove_unused_drivers() {
+    drivers_csv=$1
+    keep_csv=$2
+
+    # Convert CSV strings back to arrays.
+    IFS=, read -r -a drivers <<< "$drivers_csv"
+    IFS=, read -r -a keep_drivers <<< "$keep_csv"
+    unset IFS
+
+    echo "Candidate drivers: ${drivers[*]}"
+    echo "Drivers to keep: ${keep_drivers[*]}"
+
+    for pkg in "${drivers[@]}"; do
+        skip_pkg=0
+        for keep in "${keep_drivers[@]}"; do
+            if [ "$pkg" = "$keep" ]; then
+                skip_pkg=1
+                break
+            fi
+        done
+
+        if [ "$skip_pkg" -eq 0 ]; then
+            if pacman -Q "$pkg" &> /dev/null; then
+                echo "Attempting to remove unused driver: $pkg"
+                if ! pacman -Rns --noconfirm "$pkg"; then
+                    echo "Warning: Failed to remove $pkg due to dependency issues."
+                fi
+            else
+                echo "Package $pkg is not installed, skipping."
+            fi
+        else
+            echo "Keeping $pkg as it is required."
+        fi
+    done
+}
+
+#####################################
+# Main Execution
+#####################################
+wait_for_pacman
+
+driver_info=$(detect_drivers)
+if [ $? -ne 0 ]; then
+    echo "GPU detection failed, exiting." >&2
+    exit 1
+fi
+
+# Parse the output into two CSV lists.
+# The output format is "drivers_csv:::keep_csv"
+drivers_list=$(echo "$driver_info" | awk -F ':::' '{print $1}')
+keep_list=$(echo "$driver_info" | awk -F ':::' '{print $2}')
+
+echo "Driver candidates: $drivers_list"
+echo "Drivers to keep: $keep_list"
+
+# Remove unwanted drivers.
+remove_unused_drivers "$drivers_list" "$keep_list"
+
+# Update initramfs if the expected kernel image exists.
+if [ -f /boot/vmlinuz-linux ]; then
+    echo "Updating initramfs..."
+    mkinitcpio -P
+else
+    echo "Warning: Kernel image /boot/vmlinuz-linux not found, skipping mkinitcpio update." >&2
+fi
+
+echo "GPU cleanup completed!"

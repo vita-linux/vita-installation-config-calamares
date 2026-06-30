@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+
+REPO_NAME="vita-system-config-local"
+REPO_PATH="/tmp/vita-system-config-local/x86_64"
+PACMAN_CONF="/etc/pacman.conf"
+OFFLINE_CONF="/tmp/pacman-offline.conf"
+
+IS_OFFLINE="false"
+
+# 1. Check for root privileges (required to edit pacman.conf)
+if [[ $EUID -ne 0 ]]; then
+	echo "Error: This script must be run as root (or with sudo)"
+	return 1
+fi
+
+# 2. Check internet connection (pinging Cloudflare DNS with a 2-second timeout)
+echo "Checking internet connection..."
+if ping -c 1 -W 2 1.1.1.1 &> /dev/null; then
+	echo "Internet connection detected. Existing successfully."
+	return 0
+else
+	echo "No internet connection detected. Setting up offline repository..."
+	IS_OFFLINE="true"
+fi
+
+# 3. Check if the offline repo configuration already exists in pacman.conf
+# This ensures pacman is completely blind to external repositories when offline
+
+cat << EOF > "$OFFLINE_CONF"
+[options]
+HoldPkg      	  = pacman glibc
+Architecture 	  = auto
+Color
+CheckSpace
+SigLevel     	  = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+[$REPO_NAME]
+SigLevel = Optional TrustAll
+Server = file://$REPO_PATH
+EOF
+
+# 4. Synchronize ONLY using the clean profile. No mirror lookups possible.
+echo "Refreshing standalone local database metadata..."
+pacman --config "$OFFLINE_CONF" -Sy --noconfirm
+
+echo "Offline repository configuration is built and ready."
