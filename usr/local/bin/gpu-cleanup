@@ -45,7 +45,7 @@ detect_drivers() {
             keep_drivers+=( "$correct_driver" "nvidia-settings" "lib32-nvidia-utils"
                 "nvidia-utils"  "lib32-opencl-nvidia" "opencl-nvidia" )
 
-            # Keep nvidia-prime only laptos
+            # Keep nvidia-prime only laptops
             if [ -d /sys/class/power_supply/BAT* ] ||
             [ -d /sys/class/power_supply/battery ]; then
                 keep_drivers+=( "nvidia-prime" )

@@ -53,10 +53,10 @@ wait_for_pacman() {
 }
 
 # Base packages for laptops:
-packages="";
+packages=""
 
 if pacman -Qq xlibre-xserver &>/dev/null; then
-	packages="usb_modeswitch tcl power-profiles-daemon xf86-input-synaptics"
+	packages="usb_modeswitch tcl power-profiles-daemon xlibre-input-libinput xlibre-input-synaptics"
 elif pacman -Qq xorg-server &>/dev/null; then
 	packages="usb_modeswitch tcl power-profiles-daemon xf86-input-libinput xf86-input-synaptics"
 fi
@@ -106,7 +106,7 @@ rollback() {
 
 is_laptop() {
 	# Check if battery exists
-	if compgen -G "/sys/class/power_supply/BAT*" > /dev/null [ -d /sys/class/power_supply/battery ]; then
+	if compgen -G "/sys/class/power_supply/BAT*" > /dev/null || [ -d /sys/class/power_supply/battery ]; then
 		return 0
 	fi
 
@@ -133,7 +133,7 @@ result() {
 	check_privileges || return 1
 
 	if is_laptop; then
-		log "INFO" "Laptop detected installing and enabling power-profiles-daemon"
+		log "INFO" "Laptop detected, installing and enabling power-profiles-daemon"
 
 		# Check if there is internet first
 		echo "Importing and running the internet check..."
@@ -164,7 +164,7 @@ result() {
 
 		# Pre-check package availability
 		check_package_availability "$pkgmgr_cmd" "$packages" || {
-			log "Error" "Aborting installation due to missing packages"
+			log "ERROR" "Aborting installation due to missing packages"
 			return 1
 		}
 

@@ -16,7 +16,7 @@ fi
 # 2. Check internet connection (pinging Cloudflare DNS with a 2-second timeout)
 echo "Checking internet connection..."
 if ping -c 1 -W 2 1.1.1.1 &> /dev/null; then
-	echo "Internet connection detected. Existing successfully."
+	echo "Internet connection detected. Exiting successfully."
 	return 0
 else
 	echo "No internet connection detected. Setting up offline repository..."

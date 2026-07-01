@@ -8,14 +8,14 @@ echo "#############################################"
 
 # Ensure USER is set
 if [ -z "$USER" ]; then
-    echo "ERROR: USER variable is not set. Exiting"
+    echo "ERROR: USER variable is not set. Exiting."
     exit 1
 fi
 
 # Set ROOT to empty if not defined
 : "${ROOT:=""}"
 ####################
-# user/local/bin
+# usr/local/bin
 ####################
 rm -fv /usr/local/bin/vita-system-final
 rm -fv /usr/local/bin/vita-displaymanager-check

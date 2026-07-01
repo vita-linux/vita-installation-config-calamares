@@ -20,7 +20,7 @@ ln -sf /usr/lib/os-release /etc/os-release
 # WAITING TO CREATE A GRUB THEME
 #################################
 # echo "###############################################"
-# echo "Copy grub vita-grub-theme and vita-grub-theme"
+# echo "Copy grub vita-grub-theme"
 # echo "(archiso deletes /boot when making the ISO)"
 # echo "###############################################"
 # mkdir -p /boot/grub/themes

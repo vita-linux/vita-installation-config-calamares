@@ -41,20 +41,69 @@ elif [ ${#installed_managers[@]} -eq 1 ]; then
     chosen_pkg="${installed_managers[0]}"
     echo "Only one display manager found: $chosen_pkg"
 else
-    # Multiple found, pick SDDM if it's there, otherwise pick the first available from priority
+    # Multiple found, pick SDDM if it's there, otherwise pick the first available from the priority list
     echo "Multiple display managers found: ${installed_managers[*]}"
-    if pacman -Qq sddm &>/dev/null; then
-        chosen_pkg="sddm"
+    
+    # Special handling: sonic-login-manager provides both sonic-login-manager and plasma-login-manager
+    # If both are detected, prefer sonic-login-manager over plasma-login-manager
+    has_sonic=false
+    has_plasma=false
+    
+    for pkg in "${installed_managers[@]}"; do
+        if [[ "$pkg" == "sonic-login-manager" ]]; then
+            has_sonic=true
+        elif [[ "$pkg" == "plasma-login-manager" ]]; then
+            has_plasma=true
+        fi
+    done
+    
+    # If both sonic and plasma are detected, remove plasma from consideration
+    # as it's likely just an alias/provides from sonic-login-manager
+    if [[ "$has_sonic" == true && "$has_plasma" == true ]]; then
+        echo "Detected both sonic-login-manager and plasma-login-manager (likely alias)"
+        echo "Preferring sonic-login-manager over plasma-login-manager"
+        
+        # Filter out plasma-login-manager from installed_managers
+        filtered_managers=()
+        for pkg in "${installed_managers[@]}"; do
+            if [[ "$pkg" != "plasma-login-manager" ]]; then
+                filtered_managers+=("$pkg")
+            fi
+        done
+        installed_managers=("${filtered_managers[@]}")
+        
+        # Re-evaluate with filtered list
+        if [ ${#installed_managers[@]} -eq 1 ]; then
+            chosen_pkg="${installed_managers[0]}"
+            echo "After filtering, using: $chosen_pkg"
+        else
+            # Still multiple after filtering, use priority
+            if pacman -Qq sddm &>/dev/null; then
+                chosen_pkg="sddm"
+            else
+                chosen_pkg="${installed_managers[0]}"
+            fi
+            echo "Defaulting to priority choice: $chosen_pkg"
+        fi
     else
-        chosen_pkg="${installed_managers[0]}"
+        # Normal priority selection
+        if pacman -Qq sddm &>/dev/null; then
+            chosen_pkg="sddm"
+        else
+            chosen_pkg="${installed_managers[0]}"
+        fi
+        echo "Defaulting to priority choice: $chosen_pkg"
     fi
-    echo "Defaulting to priority choice: $chosen_pkg"
 fi
 
 # 5. Create the symlink
 chosen_service="${service_map[$chosen_pkg]}"
 echo "Enabling $chosen_service..."
 ln -sf "/usr/lib/systemd/system/$chosen_service" "/etc/systemd/system/display-manager.service"
+
+# 6. Reload systemd daemon to recognize the new symlink
+echo "Reloading systemd daemon..."
+systemctl daemon-reload
 
 echo
 echo "#################################"
