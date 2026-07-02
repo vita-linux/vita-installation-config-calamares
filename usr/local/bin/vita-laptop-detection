@@ -7,6 +7,8 @@ set -o pipefail   # Exit on pipe failure
 # Dry-run mode configuration
 DRY_RUN=${DRY_RUN:-false}
 
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)
+
 # Logging configuration
 LOG_FILE="${LOG_FILE:-/var/log/laptop-detection.log}"
 dirty_dir="/"
@@ -139,7 +141,7 @@ result() {
 		echo "Importing and running the internet check..."
 		
 		# source the script using '.' or 'source' (is in the same folder as the main)
-		source ./vita-internet-check
+		source "$SCRIPT_DIR/vita-internet-check"
 
 		echo "The repo path used to get the required offline PKGs is:"
 		echo "${REPO_PATH:-Unknown (Offline script did not set variable)}"
